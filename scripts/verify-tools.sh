@@ -17,6 +17,9 @@ git --version
 gh --version | sed -n '1p'
 ssh -V
 test -r /usr/share/bash-completion/bash_completion || fail "bash-completion is missing"
+# Only the SSH client is installed; the sshd CVEs recorded in
+# docs/security-status.md rely on this.
+test ! -e /usr/sbin/sshd || fail "sshd must not be installed"
 
 # The apt signing key in the image is the reviewed one.
 expected_key=$(awk '{print $1}' .devcontainer/apt/SHA256SUMS)
