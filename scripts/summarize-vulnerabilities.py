@@ -45,6 +45,37 @@ lines.extend(
         "The separate security gate fails on fixable HIGH/CRITICAL findings.",
     ]
 )
+# Per-ID list of HIGH/CRITICAL findings, for the record in docs/security-status.md.
+by_id = {}
+for result in report["Results"]:
+    for finding in result.get("Vulnerabilities", []):
+        if finding["Severity"] not in {"HIGH", "CRITICAL"}:
+            continue
+        entry = by_id.setdefault(
+            finding["VulnerabilityID"],
+            {"severity": finding["Severity"], "status": set(), "packages": set(), "fixed": set()},
+        )
+        entry["status"].add(finding.get("Status", "unknown"))
+        package = finding["PkgName"]
+        if result.get("Class") == "lang-pkgs":
+            package += f" ({result.get('Target', '')})"
+        entry["packages"].add(package)
+        if finding.get("FixedVersion"):
+            entry["fixed"].add(finding["FixedVersion"])
+lines.extend(
+    [
+        "",
+        f"### HIGH/CRITICAL vulnerability IDs ({len(by_id)})",
+        "",
+        "| ID | Severity | Status | Packages | Fixed version |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+)
+lines.extend(
+    f"| {vuln_id} | {entry['severity']} | {', '.join(sorted(entry['status']))} | "
+    f"{', '.join(sorted(entry['packages']))} | {', '.join(sorted(entry['fixed'])) or '-'} |"
+    for vuln_id, entry in sorted(by_id.items(), key=lambda item: (item[1]["severity"] != "CRITICAL", item[0]))
+)
 summary = "\n".join(lines) + "\n"
 print(summary, end="")
 if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
