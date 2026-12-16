@@ -34,26 +34,27 @@ Trivy 0.77.0、2026-12-16 16:46 UTC 頃に DB を取得。
 - イメージ ID は amd64 `sha256:44a7a7e7b88fcca54336e96c5cfbcc48fb32c4a97aed4de1b64c4026d1a530bc`、arm64 `sha256:e0958f91778169d40a22c9ca08a2a25ef551786e4564bfa6fb39a0936594453d`。生 JSON の SHA256 は amd64 `00a118378887543e76ecd18442223c3c8fa620cf33e3381786aa8ec2bb140f00`、arm64 `5ee075318d49136209bf0a1f253d4d5f87c211cda6ab32e3cdfe141e5083ef20`。CI の値はビルドごとに変わる。
 - 新しく加わった 34 個は Debian security tracker と照合していない（到達できないため）。
 
-### 修正版のある HIGH: `gh` の golang.org/x/net（ゲートが失敗）
+### 修正版のある HIGH: `gh` の golang.org/x/net（ソースからのビルドで解消）
 
-`/usr/bin/gh`（2.107.0）に組み込まれた golang.org/x/net v0.63.0 に、修正版 0.64.0 のある HIGH が 2 件ある（[CVE-2026-97044](https://nvd.nist.gov/vuln/detail/CVE-2026-97044): Unicode のホスト名を ASCII に変換するときの長さの制限がない、[CVE-2026-97047](https://nvd.nist.gov/vuln/detail/CVE-2026-97047): 悪意のあるサーバーが大量の trailer を返すとリソースを消費する）。CI の失敗ゲートはこの 2 件で失敗する。
+最初の CI（公式 apt リポジトリの gh を導入した版）では、`/usr/bin/gh`（2.107.0）に組み込まれた golang.org/x/net v0.63.0 に、修正版 0.64.0 のある HIGH が 2 件ある（[CVE-2026-97044](https://nvd.nist.gov/vuln/detail/CVE-2026-97044): Unicode のホスト名を ASCII に変換するときの長さの制限がない、[CVE-2026-97047](https://nvd.nist.gov/vuln/detail/CVE-2026-97047): 悪意のあるサーバーが大量の trailer を返すとリソースを消費する）。CI の失敗ゲートはこの 2 件で失敗する。
 
-- 2.107.0 は調査時点の最新 release で、`gh` を更新して直すことはできない。上流の trunk の `go.mod` は golang.org/x/net v0.64.0 に更新済みで、次の release で解消する見込み。apt は最新版を入れるため、release 後に CI を再実行すれば Dockerfile の変更なしで解消する。
-- `.trivyignore` などでの除外はしていない。除外するか、release を待つか、ソースからビルドするかは未決定（PR の未検証・レビュー項目に記載）。
-- `gh` は github.com（と利用者が指定した GitHub Enterprise）とだけ通信する。悪用には悪意のあるサーバーへの接続が必要。
+- 2.107.0 は調査時点の最新 release で、`gh` を更新して直すことはできない。上流の trunk の `go.mod` は golang.org/x/net v0.64.0 に更新済み。
+- 対応: 公式の 2.107.0 のソースから x/net だけを v0.64.0 に上げてビルドする方式に変えた（[maintenance.md](maintenance.md#github-cli-をソースからビルドしている理由)）。`.trivyignore` などでの除外はしていない。ゲートと集計は変更していない。
+- 手元で `gh-build` 段をビルドしたバイナリは、Trivy 0.77.0 で HIGH/CRITICAL の修正版ありが 0 件だった。イメージ全体の結果は CI で確認する。
+- x/net ≥ v0.64.0 を含む gh がリリースされたら、公式の apt リポジトリからの導入に戻す。
 
 ### 今回追加したパッケージの未修正の検出
 
 | package | 検出 | 内容と扱い |
 | --- | --- | --- |
-| openssh-client | CRITICAL 1（CVE-2026-60002）、HIGH 5（CVE-2026-59999、-60000、-106553、-106555、-106583） | Issue #14 で OpenSSH クライアントを求めているため追加した（2026-11-05 に Boost の依存として入っていたものは、不要として除去していた）。CVE-2026-60002 は、サーバーが鍵の再交換の途中でホスト鍵を変えるとクライアントで解放済みのメモリを使う問題で、悪意のあるサーバーに接続した場合に該当する。github.com のホスト鍵をイメージに登録しており、別のサーバーが github.com になりすますことはできない。CVE-2026-106583 は ssh のコマンドラインのユーザー名に `$` や `\` がある場合の問題で、Git のリモートは決まったユーザー名 `git` を使う。残り 4 件は `sshd` の問題で、`sshd` は入れていない（`scripts/verify-tools.sh` が確認）。同じ 6 件は [devcontainer-python](https://github.com/tomohiroJin/devcontainer-python) でも記録されており、そこでは trixie で open・no-dsa（Minor issue）と照合されている |
-| gh、less、nano、jq、bash-completion、libicu76 | HIGH/CRITICAL の未修正なし | `gh` は上記の修正版ありの 2 件だけ |
+| openssh-client | CRITICAL 1（CVE-2026-60002）、HIGH 5（CVE-2026-59999、-60000、-106553、-106555、-106583） | Issue #14 で OpenSSH クライアントを求めているため追加し、この 6 件を受け入れる（2026-12-17 決定）。2026-11-05 の除去は、Boost の全モジュールに引きずられて入っていた未使用の依存の整理であり、SSH の利用を禁止したものではない。CVE-2026-60002 は、サーバーが鍵の再交換の途中でホスト鍵を変えるとクライアントで解放済みのメモリを使う問題で、悪意のあるサーバーに接続した場合に該当する。github.com のホスト鍵をイメージに登録しており、別のサーバーが github.com になりすますことはできない。CVE-2026-106583 は ssh のコマンドラインのユーザー名に `$` や `\` がある場合の問題で、Git のリモートは決まったユーザー名 `git` を使う。残り 4 件は `sshd` の問題で、`sshd` は入れていない（`scripts/verify-tools.sh` が確認）。同じ 6 件は [devcontainer-python](https://github.com/tomohiroJin/devcontainer-python) が 2026-11-21 に openssh-client を追加したときに受け入れたものと同じで、そこでは trixie で open・no-dsa（Minor issue）と照合されている。このリポジトリでは Debian security tracker との照合はしていない |
+| gh、less、nano、jq、bash-completion、libicu76 | HIGH/CRITICAL の未修正なし | `gh` の修正版ありの 2 件はソースからのビルドで解消（上記） |
 
 既定の Git の設定は github.com を HTTPS で使うため、SSH は利用者が `GIT_CONFIG_SYSTEM` で選んだときだけ使われる。
 
 ### 言語依存の監査
 
-`gh` は Go のバイナリで、Trivy が組み込まれた Go モジュールを検査する（言語固有ファイル 1、`usr/bin/gh`）。リポジトリ自体には引き続き言語パッケージのマニフェストやロックファイルはない。
+`gh` は Go のバイナリで、Trivy が組み込まれた Go モジュールを検査する（言語固有ファイル 1、`usr/local/bin/gh`）。リポジトリ自体には引き続き言語パッケージのマニフェストやロックファイルはない。
 
 ## 2026-11-20 の再確認
 
@@ -139,7 +140,7 @@ no-dsa の CVE は、security 更新ではなく Debian のポイントリリー
 
 ## 残件の扱い
 
-以下は 2026-12-17 時点の HIGH/CRITICAL の一覧（`gh` の 2 件を除き修正版なし）。個別の追跡 Issue や確認期限は設けない。CI の Trivy ゲートは修正版のある HIGH/CRITICAL が出ると失敗するため、CI が失敗したときに再ビルドして対応する。恒久的な除外設定はしていない。
+以下は 2026-12-17 時点の HIGH/CRITICAL の一覧（すべて修正版なし）。個別の追跡 Issue や確認期限は設けない。CI の Trivy ゲートは修正版のある HIGH/CRITICAL が出ると失敗するため、CI が失敗したときに再ビルドして対応する。恒久的な除外設定はしていない。
 
 暫定運用: 開発専用・非 root のコンテナで利用し、ホストの秘密情報や本番資格情報をマウントしない。SSH・Git・curl では信頼できるホストにだけ接続する。深刻度は検知元の判定であり、全件がこのサンプルコードから到達可能だと断定しない。
 
@@ -157,7 +158,6 @@ no-dsa の CVE は、security 更新ではなく Debian のポイントリリー
 | util-linux 系（4） | ローカルの基本コマンド | 非 root のコンテナ内で外部入力を受けない |
 | libsqlite3-0（4） | Python 標準ライブラリ、lastlog2 | 信頼できない DB ファイルを開かない |
 | git（3） | ソース管理 | 信頼できないリポジトリを clone・操作しない |
-| golang.org/x/net in gh（2、修正版あり） | `gh` の HTTP 通信 | 上記「修正版のある HIGH」。`gh` を github.com 以外の信頼できないサーバーに向けない |
 | curl / libcurl（2） | curl、cmake、git | 信頼できないサーバーからの取得を避ける |
 | sudo（1） | vscode ユーザーの NOPASSWD sudo | 元々 root 権限を取れるため、権限昇格の CVE で新たに得る権限はない |
 | dpkg（1） | パッケージ管理、dpkg-dev（build-essential の依存） | 信頼できない .deb を扱わない |
@@ -245,8 +245,6 @@ Debian の列は 2026-11-20 の security tracker との照合結果。新規の 
 | [CVE-2026-90315](https://security-tracker.debian.org/tracker/CVE-2026-90315) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | open（11-20 照合） |
 | [CVE-2026-91094](https://security-tracker.debian.org/tracker/CVE-2026-91094) | HIGH | dpkg, dpkg-dev, libdpkg-perl | 修正版未提供 | 新規 | 未照合 |
 | [CVE-2026-9538](https://security-tracker.debian.org/tracker/CVE-2026-9538) | HIGH | libperl5.40, perl, perl-base, perl-modules-5.40 | Debian が修正を延期 (fix_deferred) | 継続 | open（no-dsa: postponed）（11-20 照合） |
-| [CVE-2026-97044](https://nvd.nist.gov/vuln/detail/CVE-2026-97044) | HIGH | golang.org/x/net (usr/bin/gh) | 修正版あり（0.64.0） | 新規 | 対象外（Go モジュール） |
-| [CVE-2026-97047](https://nvd.nist.gov/vuln/detail/CVE-2026-97047) | HIGH | golang.org/x/net (usr/bin/gh) | 修正版あり（0.64.0） | 新規 | 対象外（Go モジュール） |
 | [CVE-2026-98118](https://security-tracker.debian.org/tracker/CVE-2026-98118) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | open（11-20 照合） |
 | [CVE-2026-98364](https://security-tracker.debian.org/tracker/CVE-2026-98364) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | open（11-20 照合） |
 

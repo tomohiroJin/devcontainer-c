@@ -17,14 +17,10 @@ git --version
 gh --version | sed -n '1p'
 ssh -V
 test -r /usr/share/bash-completion/bash_completion || fail "bash-completion is missing"
+test -s /usr/share/bash-completion/completions/gh || fail "gh completion is missing"
 # Only the SSH client is installed; the sshd CVEs recorded in
 # docs/security-status.md rely on this.
 test ! -e /usr/sbin/sshd || fail "sshd must not be installed"
-
-# The apt signing key in the image is the reviewed one.
-expected_key=$(awk '{print $1}' .devcontainer/apt/SHA256SUMS)
-actual_key=$(sha256sum /usr/share/keyrings/githubcli-archive-keyring.gpg | awk '{print $1}')
-test "$actual_key" = "$expected_key" || fail "unexpected GitHub CLI keyring $actual_key"
 
 # Git reads the system defaults from /etc/gitconfig.
 test "$(git config --system --show-origin init.defaultBranch)" = "$(printf 'file:/etc/gitconfig\tmain')" \
