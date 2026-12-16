@@ -4,14 +4,31 @@
     "dockerfile": "Dockerfile"
   },
   "remoteUser": "vscode",
+  "hostRequirements": {
+    "cpus": 2,
+    "memory": "4gb"
+  },
+  "mounts": [
+    "source=devcontainer-c-history-${devcontainerId},target=/commandhistory,type=volume"
+  ],
+  "containerEnv": {
+    "TZ": "${localEnv:TZ:Asia/Tokyo}"
+  },
   "postCreateCommand": "bash scripts/show-versions.sh",
   "customizations": {
     "vscode": {
       "extensions": [
         "ms-vscode.cpptools",
         "ms-vscode.cmake-tools",
-        "EditorConfig.EditorConfig"
-      ]
+        "EditorConfig.EditorConfig",
+        "ms-vsliveshare.vsliveshare"
+      ],
+      "settings": {
+        "liveshare.guestApprovalRequired": true
+      }
+    },
+    "codespaces": {
+      "openFiles": ["README.md"]
     }
   }
 }

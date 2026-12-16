@@ -10,23 +10,80 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  checkout:
+    # Hosts that check the repository out directly. The C++ toolchain differs
+    # too much between hosts to build there; the build runs in the container.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every file is checked out with LF line endings
+        # .gitattributes decides, whatever core.autocrlf says on this machine.
+        # Windows batch files (*.bat) would be the only allowed CRLF files.
+        run: |
+          wrong=$(git ls-files --eol | grep -Ev '^i/(lf|none|-text) +w/(lf|none|-text) ' | grep -Ev '\.bat$' || true)
+          if [ -n "$wrong" ]; then
+            printf '%s\n' "$wrong"
+            exit 1
+          fi
   container:
-    runs-on: ubuntu-latest
+    # Both architectures that developers use: amd64, and arm64 (Apple silicon
+    # Macs run the arm64 image). Each is built, tested and audited on its own runner.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The apt signing key of the GitHub CLI is the reviewed one
+        run: sha256sum -c .devcontainer/apt/SHA256SUMS
       - name: Build development image
+        id: build
         run: docker build --pull -t devcontainer-c:audit .devcontainer
       - name: Test both compilers
         run: docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/workspace" -w /workspace devcontainer-c:audit bash scripts/verify-env.sh
+      - name: Check tools and settings in the Dev Container
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        # Starts the container from devcontainer.json (history volume, TZ,
+        # UID update) and runs the checks as the remote user.
+        uses: devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca # v0.3.1900000450
+        with:
+          push: never
+          runCmd: |
+            set -eu
+            bash scripts/verify-tools.sh
+            mountpoint -q /commandhistory
+            test -n "${TZ:-}"
+            test -f "/usr/share/zoneinfo/$TZ"
+            echo "TZ=$TZ, $(date)"
       - name: Save installed versions and image identity
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           docker image inspect devcontainer-c:audit > image-inspect.json
           docker run --rm devcontainer-c:audit dpkg-query -W > packages.txt
       - name: Audit OS and language packages
+        id: audit
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          version: v0.76.2
+          version: v0.77.0
           image-ref: devcontainer-c:audit
           scanners: vuln
           format: json
@@ -34,11 +91,13 @@ jobs:
           severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
           exit-code: '0'
       - name: Summarize all vulnerability findings
+        if: ${{ !cancelled() && steps.audit.outcome == 'success' }}
         run: python3 scripts/summarize-vulnerabilities.py trivy.json
       - name: Fail on fixable high severity vulnerabilities
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          version: v0.76.2
+          version: v0.77.0
           image-ref: devcontainer-c:audit
           scanners: vuln
           severity: HIGH,CRITICAL
@@ -47,7 +106,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: security-evidence
+          name: security-evidence-${{ matrix.arch }}
           path: |
             trivy.json
             image-inspect.json
