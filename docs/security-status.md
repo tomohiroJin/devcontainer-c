@@ -11,28 +11,30 @@ GitHub CLI・OpenSSH クライアントなどの追加（[maintenance.md](mainte
 - ベースを `debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0`（Dependabot PR #13 と同じ、`trixie-slim` タグの現在の digest）に更新し、amd64 と arm64 の両方でクリーンビルドに成功した。OS は Debian 13.8。
 - apt upgrade と security 更新で、Kerberos（`1.21.3-5+deb13u2`）と OpenSSL（3.5.10）が更新された。
 - GCC 14.2.0 / Clang 19.1.7 の configure/build/CTest は、amd64・arm64 とも各 50/50 成功（`scripts/verify-env.sh`）。
-- devcontainer.json から起動したコンテナ（`devcontainers/ci`）で `scripts/verify-tools.sh` が成功した。`gh` 2.107.0（2026-12-10、調査時の最新 release）、OpenSSH 10.0p2、git 2.47.3、github.com のホスト鍵の指紋3件、`/etc/gitconfig`、履歴ボリューム、`TZ`、Live Share のライブラリを確認。
+- devcontainer.json から起動したコンテナ（`devcontainers/ci`）で `scripts/verify-tools.sh` が成功した。`gh` 2.107.0（2026-12-10、調査時の最新 release。ソースからビルド）、OpenSSH 10.0p2、git 2.47.3、github.com のホスト鍵の指紋3件、`/etc/gitconfig`、履歴ボリューム、`TZ`、Live Share のライブラリを確認。
 
 ### Trivy 監査
 
 Trivy 0.77.0、2026-12-16 16:46 UTC 頃に DB を取得。
 
+最終イメージ（gh をソースからビルドした版）の値。括弧内は公式 apt の gh を入れた最初の CI の値。
+
 | 深刻度 | 11-20（package 単位） | 12-17 amd64 | 12-17 arm64 |
 | --- | ---: | ---: | ---: |
 | CRITICAL | 1 | 4 | 4 |
-| HIGH | 173 | 146 | 146 |
+| HIGH | 173 | 144（146） | 144（146） |
 | MEDIUM | 587 | 706 | 700 |
 | LOW | 975 | 1043 | 1042 |
 | UNKNOWN | 53 | 76 | 76 |
-| 合計 | 1789 | 1975 | 1968 |
-| ユニーク ID | 650 | 874 | 874 |
-| 修正版あり HIGH/CRITICAL | 0 | 2 | 2 |
+| 合計 | 1789 | 1973（1975） | 1966（1968） |
+| ユニーク ID | 650 | 872（874） | 872（874） |
+| 修正版あり HIGH/CRITICAL | 0 | 0（2） | 0（2） |
 
-- HIGH/CRITICAL は 82 個の ID に集約される（amd64 と arm64 で同じ一覧）。前回の 66 個から 18 個が外れ、34 個が加わった。
+- HIGH/CRITICAL は 80 個の ID に集約される（amd64 と arm64 で同じ一覧、すべて修正版なし）。前回の 66 個から 18 個が外れ、32 個が加わった。CI の失敗ゲートは両アーキテクチャで成功した。
 - 外れた 18 個: Kerberos（libkrb5 系）14 個は security 更新 `1.21.3-5+deb13u2` で修正された。ほかに linux-libc-dev の CVE-2024-21963 / CVE-2026-99272、libxml2 の CVE-2026-86139、sudo の CVE-2026-96512 が検出されなくなった。
-- 加わった 34 個のうち、今回追加したパッケージによるものは 8 個（openssh-client 6、`gh` の Go モジュール 2）。残り 26 個は既存パッケージへの新しい登録（linux-libc-dev 22、libsqlite3-0・libexpat1・sudo・dpkg 各 1）。
-- イメージ ID は amd64 `sha256:44a7a7e7b88fcca54336e96c5cfbcc48fb32c4a97aed4de1b64c4026d1a530bc`、arm64 `sha256:e0958f91778169d40a22c9ca08a2a25ef551786e4564bfa6fb39a0936594453d`。生 JSON の SHA256 は amd64 `00a118378887543e76ecd18442223c3c8fa620cf33e3381786aa8ec2bb140f00`、arm64 `5ee075318d49136209bf0a1f253d4d5f87c211cda6ab32e3cdfe141e5083ef20`。CI の値はビルドごとに変わる。
-- 新しく加わった 34 個は Debian security tracker と照合していない（到達できないため）。
+- 加わった 32 個のうち、今回追加したパッケージによるものは openssh-client の 6 個（公式 apt の gh を入れた最初の CI では、これに `gh` の Go モジュールの 2 個が加わっていた）。残り 26 個は既存パッケージへの新しい登録（linux-libc-dev 22、libsqlite3-0・libexpat1・sudo・dpkg 各 1）。
+- 最終イメージの ID は amd64 `sha256:8a9923a1ebe07a1b74e2ccd4056aa678034c08672818e1b17a9f29d03a73aa06`、arm64 `sha256:89ad22e7348424f7f681cc1a8ffd42e61ede51600ca8eb536ef9335ea429481d`。生 JSON の SHA256 は amd64 `b10dfdd3ca9f3d2ec701ccdc9ccf4a26ba308e68a2d9442ef182d47538f8b87c`、arm64 `522cf17c9c086826fea16f0c51e705e143476dcd951bfeb47520ff72010e5138`。CI の値はビルドごとに変わる。
+- 新しく加わった 32 個は Debian security tracker と照合していない（到達できないため）。
 
 ### 修正版のある HIGH: `gh` の golang.org/x/net（ソースからのビルドで解消）
 
@@ -40,7 +42,7 @@ Trivy 0.77.0、2026-12-16 16:46 UTC 頃に DB を取得。
 
 - 2.107.0 は調査時点の最新 release で、`gh` を更新して直すことはできない。上流の trunk の `go.mod` は golang.org/x/net v0.64.0 に更新済み。
 - 対応: 公式の 2.107.0 のソースから x/net だけを v0.64.0 に上げてビルドする方式に変えた（[maintenance.md](maintenance.md#github-cli-をソースからビルドしている理由)）。`.trivyignore` などでの除外はしていない。ゲートと集計は変更していない。
-- 手元で `gh-build` 段をビルドしたバイナリは、Trivy 0.77.0 で HIGH/CRITICAL の修正版ありが 0 件だった。イメージ全体の結果は CI で確認する。
+- 手元で `gh-build` 段をビルドしたバイナリは、Trivy 0.77.0 で HIGH/CRITICAL が 0 件だった。CI でもイメージ全体で修正版ありの HIGH/CRITICAL が 0 件になり、ゲートは amd64 / arm64 とも成功した。
 - x/net ≥ v0.64.0 を含む gh がリリースされたら、公式の apt リポジトリからの導入に戻す。
 
 ### 今回追加したパッケージの未修正の検出
