@@ -52,6 +52,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: The apt signing key of the GitHub CLI is the reviewed one
+        run: sha256sum -c .devcontainer/apt/SHA256SUMS
       - name: Build development image
         id: build
         run: docker build --pull -t devcontainer-c:audit .devcontainer
