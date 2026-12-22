@@ -6,6 +6,13 @@
 
 gh 2.108.0（2026-12-16）が golang.org/x/net v0.64.0 を使うようになったため、`gh-build` 段（2.107.0 のソースビルド）を削除し、GitHub の署名付き apt リポジトリから最新版を導入する方式に戻した（[maintenance.md](maintenance.md#github-cli-の導入方法の経緯)）。`gh` のバイナリは `/usr/local/bin/gh` から `/usr/bin/gh` に変わる。Trivy のゲートと集計は変更していない。
 
+PR #16 の CI（2026-12-22、Trivy 0.77.0、amd64 / arm64）の結果:
+
+- 両アーキテクチャで公式 apt リポジトリから `gh` 2.108.0（2026-12-16）が導入され、`scripts/verify-tools.sh`（2.108.0 以上、bash 補完の読み込み、署名鍵の SHA-256）が成功した。
+- 失敗ゲート（修正版のある HIGH/CRITICAL）は両アーキテクチャで成功。`usr/bin/gh`（gobinary）の HIGH/CRITICAL は 0 件で、CVE-2026-97044 / CVE-2026-97047 は検出されない。
+- 全深刻度: amd64 は CRITICAL 3 / HIGH 153 / MEDIUM 698 / LOW 1034 / UNKNOWN 23（計 1911、ユニーク ID 810）、arm64 は CRITICAL 3 / HIGH 153 / MEDIUM 692 / LOW 1033 / UNKNOWN 23（計 1904、ユニーク ID 810）。修正版ありの HIGH/CRITICAL は 0 件。
+- HIGH/CRITICAL は 79 個の ID（両アーキテクチャで同じ、すべて修正版なし）。下の「残件の扱い」の 2026-12-17 の一覧（80 個）との差は、Debian パッケージへの登録の増減によるもので、今回の変更とは関係しない（加わった 15 個: linux-libc-dev 10、Kerberos 2、libsqlite3-0 2、glibc 1。外れた 16 個: linux-libc-dev 15、sudo 1）。この差分は評価しておらず、一覧は更新していない。
+
 ## 2026-12-17 の再確認（Issue #14）
 
 GitHub CLI・OpenSSH クライアントなどの追加（[maintenance.md](maintenance.md#codespaces-と-live-share-のホスト構成)）に合わせて再監査した。手元の検証環境からは Debian のミラー・cli.github.com・security-tracker.debian.org に到達できず、CI の artifact も取得できないため、すべて PR の CI のログ（amd64 / arm64）で確認した。CI の Job Summary に HIGH/CRITICAL の ID 一覧を出すようにし（`scripts/summarize-vulnerabilities.py`）、下の一覧はそこから作成した。
