@@ -68,7 +68,7 @@ Dockerfile や devcontainer.json を変更したときは「Dev Containers: Rebu
 
 ## **Git と GitHub CLI**
 
-コンテナには Git、OpenSSH クライアント、**GitHub CLI（`gh`）**、curl、jq、less、nano、bash の補完が入っています。`gh` 以外は Debian から導入しています。`gh` は公式の 2.107.0 のソースから、組み込みのライブラリ golang.org/x/net だけを修正版（v0.64.0）に上げてビルドしています（公開バイナリの版に修正版のある脆弱性があるため。理由と、公式の apt リポジトリに戻す条件は [docs/maintenance.md](docs/maintenance.md#github-cli-をソースからビルドしている理由)）。
+コンテナには Git、OpenSSH クライアント、**GitHub CLI（`gh`）**、curl、jq、less、nano、bash の補完が入っています。`gh` だけは GitHub 公式の apt リポジトリから最新版を、それ以外は Debian から導入しています（経緯は [docs/maintenance.md](docs/maintenance.md#github-cli-の導入方法の経緯)）。
 
 - **名前とメールアドレス**: VS Code がホストの `~/.gitconfig` をコンテナにコピーします。ホストで未設定の場合（Windows で設定が WSL と Windows の片側にしかない場合を含む）は、コンテナで `git config --global user.name` / `user.email` を設定してください。コンテナを作り直すと消えるので、ホスト側にも設定しておくと確実です。
 - **HTTPS の認証**: VS Code がホストの認証情報をコンテナに中継します。うまくいかないときは、コンテナで `gh auth login` を実行し、続けて `gh auth setup-git` を実行すると、Git が `gh` の認証を使います。Codespaces では認証情報が最初から用意されています。

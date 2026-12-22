@@ -3,6 +3,7 @@
 調査日: 2026-11-05 (Asia/Tokyo)。対象: Issue #6、開始時 HEAD `58239e664b19136f31a8eb557b8bdf8db1f22be5`。
 再確認日: 2026-11-20 (Asia/Tokyo)。対象: main `786c0e51bde3a6a6f5e0d361294c358bbcd8e83a`。結果は [security-status.md](security-status.md) に記録。
 Live Share のホスト構成・GitHub CLI・arm64 対応: 2026-12-17 (Asia/Tokyo)。対象: Issue #14、開始時 main `7efddca`。下記「Codespaces と Live Share のホスト構成」と [security-status.md](security-status.md) に記録。
+GitHub CLI を公式 apt リポジトリからの導入に戻した: 2026-12-22 (Asia/Tokyo)。対象: Issue #14 の関連作業。下記「GitHub CLI の導入方法の経緯」と [security-status.md](security-status.md) に記録。
 
 ## 更新方針
 
@@ -18,8 +19,7 @@ Live Share のホスト構成・GitHub CLI・arm64 対応: 2026-12-17 (Asia/Toky
 | cppcheck | bookworm版 | 2.17.1 系 | [cppcheck](https://packages.debian.org/trixie/cppcheck) |
 | Python 補助ツール | system pip、下限制約 | 削除 | 利用設定を外し、clang-tidy/cppcheck に集約。PEP 668 回避と未固定の間接依存を解消 |
 | Dev Container Features | common-utils:2 / git:1 | 削除 | ユーザー作成と git を Dockerfile で提供し二重インストールを回避 |
-| GitHub CLI | なし | 2.107.0 を公式ソースからビルド（golang.org/x/net を v0.64.0 に） | 公開バイナリに修正版のある HIGH が 2 件あるため（下記）。Debian の `gh` は更新が遅いため使わない |
-| Go（gh のビルド用） | なし | golang:1.27.5-trixie（digest 固定） | gh のビルド段だけで使い、完成イメージには含めない。Dependabot の docker 更新（`/.devcontainer`）が digest を追跡する |
+| GitHub CLI | なし | GitHub 公式 apt リポジトリの最新版（CI で 2.108.0 以上を確認） | Debian の `gh` は更新が遅いため使わない。署名鍵をリポジトリに含めて固定（下記）。2026-12-17〜12-22 はソースからのビルドだった（下記「GitHub CLI の導入方法の経緯」） |
 | Trivy scanner | v0.76.2 | v0.77.0 | 2026-12-17 時点の最新 release。trivy-action v0.36.0 は最新のまま |
 
 Boost は現行コードがバイナリライブラリを利用していないため libboost-dev に絞り、MPI/Python/OpenSSH 等の不要な依存を外した。バイナリモジュールが必要になったときだけ対応する libboost-*-dev を追加する。
@@ -34,7 +34,7 @@ Marketplace の公開・validated フラグと最終更新日も確認済み（C
 
 Live Share は共同編集のホストに使うため、2026-12-17 に Dev Container と extensions.json の両方へ追加した（次節）。GitLens、日本語パック等の利便性拡張は利用者が任意に導入する。拡張の自動最新版インストールは Dev Containers の標準動作であり、特定バージョンの固定はしていない。
 
-arm64（Apple シリコンの Mac）でも同じ拡張を使う。C/C++ 拡張はプラットフォーム別の VSIX を配布しており、2026-12-17 に GitHub の release（v1.36.0）に `cpptools-linux-arm64.vsix` があることを確認した。CMake Tools・EditorConfig はプラットフォームに依存しない拡張。Live Share の Linux arm64 対応は、検証環境から Marketplace と Microsoft Learn に到達できず確認できていない（未検証）。コンテナ内のツールは Debian の arm64 パッケージと、arm64 の golang イメージでビルドした `gh` で、CI の arm64 ジョブでビルドとテストを確認する。
+arm64（Apple シリコンの Mac）でも同じ拡張を使う。C/C++ 拡張はプラットフォーム別の VSIX を配布しており、2026-12-17 に GitHub の release（v1.36.0）に `cpptools-linux-arm64.vsix` があることを確認した。CMake Tools・EditorConfig はプラットフォームに依存しない拡張。Live Share の Linux arm64 対応は、検証環境から Marketplace と Microsoft Learn に到達できず確認できていない（未検証）。コンテナ内のツールはすべて Debian と GitHub CLI の apt リポジトリの arm64 パッケージで、CI の arm64 ジョブでビルドとテストを確認する。
 
 ## Codespaces と Live Share のホスト構成
 
@@ -55,28 +55,21 @@ arm64（Apple シリコンの Mac）でも同じ拡張を使う。C/C++ 拡張�
 
 | 項目 | 内容と理由 |
 | --- | --- |
-| GitHub CLI | 2.107.0 を公式のソースからビルドし、`/usr/local/bin/gh` に配置（bash 補完付き）。理由と手順は下の「GitHub CLI をソースからビルドしている理由」 |
+| GitHub CLI | GitHub 公式の apt リポジトリ（`https://cli.github.com/packages`）から最新版を導入（版は固定しない）。署名鍵 `.devcontainer/apt/githubcli-archive-keyring.gpg` をリポジトリに含め、apt はこの鍵で署名されたリポジトリだけを受け入れる。CI がビルド前に SHA-256（`.devcontainer/apt/SHA256SUMS`）を照合し、イメージ内の鍵も `verify-tools.sh` で照合する。鍵は devcontainer-typescript / devcontainer-python と同一（主鍵 `2C61…6059` は 2026-09-05 に失効済み、同梱の新しい主鍵 `7F38…2325` は 2026-04-07 作成で期限なし）。`verify-tools.sh` は `gh` が 2.108.0 以上であること（golang.org/x/net v0.64.0 を含む最初の版、下記）と、パッケージに含まれる bash 補完（`/usr/share/bash-completion/completions/gh`）が読み込めることも確認する |
 | 基本ツール | slim イメージには Git 以外の対話用ツールがないため、openssh-client・less・nano・jq・bash-completion を Debian から追加。curl・tzdata は既存。apt の HTTPS 取得のため、GitHub CLI のリポジトリを追加する前に ca-certificates を導入する |
 | `LANG=C.UTF-8` | glibc 同梱のロケールで、locales パッケージなしで日本語の表示ができる。`LESSCHARSET=utf-8` も設定 |
 | `/etc/gitconfig` | Debian の git のシステム設定ファイル。github.com の SSH の URL を HTTPS に読み替え、Windows / macOS のホストで SSH エージェントが動いていなくても push できるようにする。日本語ファイル名の表示などの既定値も設定。SSH を使う場合のために読み替えのない `/etc/devcontainer/gitconfig-ssh` も用意 |
 | github.com のホスト鍵 | `/etc/ssh/ssh_known_hosts` に登録。初回接続の確認を省き、別の鍵を黙って受け入れない。指紋は CI が[公式の値](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)と照合 |
 | シェルの履歴 | 名前付きボリューム `/commandhistory`（`devcontainer-c-history-${devcontainerId}`）。コンテナを作り直しても残る。ディレクトリは 1777 で作り、ホストに合わせて UID が変わっても書き込める |
 | タイムゾーン | ホストの `TZ`、なければ `Asia/Tokyo`（tzdata は Debian から導入） |
-| 改行コード | `.gitattributes` で全ファイルを LF に固定。CRLF が必要な `.bat` などは現在ない。Windows でチェックアウトできないファイル名（末尾の空白・ピリオド、`: * ? " < > |`、予約名、大文字小文字だけが違う名前）がないことを 2026-12-17 に確認 |
+| 改行コード | `.gitattributes` で全ファイルを LF に固定し、鍵ファイル（`*.gpg`）はバイナリ扱い。CRLF が必要な `.bat` などは現在ない。Windows でチェックアウトできないファイル名（末尾の空白・ピリオド、`: * ? " < > |`、予約名、大文字小文字だけが違う名前）がないことを 2026-12-17 に確認 |
 | arm64 | Apple シリコンの Mac は arm64 のイメージを使うため、CI で amd64 と arm64 の両方をビルドし、両コンパイラのテスト・同梱ツールの確認・Trivy の監査とゲートを実行 |
 | ホストの OS | ツールチェーンの差が大きいため、ホストでのビルドは CI の対象外。Linux / Windows / macOS で LF でのチェックアウトだけを確認 |
 
-### GitHub CLI をソースからビルドしている理由
+### GitHub CLI の導入方法の経緯
 
-gh の最新リリース 2.107.0（2026-12-10）の公開バイナリは golang.org/x/net v0.63.0 を含み、Trivy が HIGH 2 件（CVE-2026-97044、CVE-2026-97047。v0.64.0 で修正）を検出する。CI のゲートは修正版のある HIGH/CRITICAL を失敗にし、除外設定は使わない方針のため、Dockerfile の `gh-build` 段で次のようにビルドしている（2026-12-17 決定）。
-
-- `git clone --branch v2.107.0 https://github.com/cli/cli` の結果がコミット `402901daf95f1035868ff9b3ca73ed4e5a9c9e5c` であることを照合する（`git ls-remote` で確認した tag の値）。
-- `go get golang.org/x/net@v0.64.0` と `go mod tidy` を実行し、変更が `go.mod` / `go.sum` だけであることを確認する。モジュールは `go.sum` と Go のチェックサムデータベースで検証される。
-- ビルドしたバイナリの `go version -m` で x/net が v0.64.0 であることを確認する。完成イメージには gh のバイナリと bash 補完だけをコピーする。
-- Go は公式 `golang:1.27.5-trixie`（multi-architecture manifest の digest に固定、amd64 / arm64 を含む）。Dependabot の docker 更新（`/.devcontainer`）は Dockerfile のすべての `FROM` を対象にするため、この digest も追跡される。
-- ビルドには github.com と Go のモジュールプロキシへの接続が必要。ビルド proxy の CA は既存の apt 段と同じく `proxy_ca` secret で渡す。
-
-gh の trunk はすでに x/net v0.64.0 を使っている。**x/net ≥ v0.64.0 を含む gh がリリースされたら、この段を削除し、GitHub の署名付き apt リポジトリ（`https://cli.github.com/packages`）からの導入に戻す**。戻すときは devcontainer-typescript の `.devcontainer/apt/`（署名鍵、SHA-256 `6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b`）と Dockerfile の手順を使い、CI でも鍵の SHA-256 を照合する。slim のベースには CA 証明書がないため、HTTPS の apt リポジトリを追加する前に ca-certificates を入れる。それまでは gh の新しいリリースが出ても自動では更新されないため、`GH_VERSION` / `GH_COMMIT` を手動で更新する。
+- 2026-12-17: gh 2.107.0（当時の最新 release）の公開バイナリが golang.org/x/net v0.63.0 を含み、Trivy が修正版のある HIGH 2 件（CVE-2026-97044、CVE-2026-97047。v0.64.0 で修正）を検出した。CI のゲートは修正版のある HIGH/CRITICAL を失敗にし、除外設定は使わない方針のため、Dockerfile の `gh-build` 段（`golang:1.27.5-trixie`）で 2.107.0 のソースから x/net だけを v0.64.0 に上げてビルドする方式にした。
+- 2026-12-22: gh 2.108.0（2026-12-16）が `go.mod` で x/net v0.64.0 を使うようになり、devcontainer-typescript / devcontainer-kotlin の CI（2026-12-21）でも公式 apt リポジトリから 2.108.0 が導入されたため、`gh-build` 段と Go のビルドイメージを削除し、公式の署名付き apt リポジトリからの導入（上の表）に戻した。版は固定せず、CI（`verify-tools.sh`）が 2.108.0 以上であることだけを確認する。Dependabot の docker 更新は引き続き Debian のベースイメージを追跡する（設定の変更なし）。
 
 devcontainer-python の `make doctor`（環境の診断）とコミット前フックは取り込んでいない。Dev Container Features（`ghcr.io/devcontainers/features/github-cli` など）も使わず、Dockerfile だけでイメージが決まる構成を維持した。
 
@@ -86,7 +79,7 @@ devcontainer-python の `make doctor`（環境の診断）とコミット前フ�
 
 - Docker Desktop（macOS / Windows）上での Dev Container の起動、Codespaces の作成、Live Share のセッション開始・ゲスト参加・ゲスト側の補完と保存時整形は、実機で確認していない。
 - Live Share 拡張の Linux arm64 対応と拡張の設定定義（`liveshare.guestApprovalRequired`）は、検証環境から Marketplace に到達できず照合していない。
-- 手元の検証環境からは Debian のミラーに到達できないため、イメージ全体のビルドと両コンパイラのテストは CI（amd64 / arm64）でのみ確認した。`gh-build` 段は手元（amd64）でもビルドし、`go.mod` / `go.sum` だけの差分、x/net v0.64.0、Trivy 0.77.0 でバイナリの HIGH/CRITICAL 0 件を確認した。
+- 手元の検証環境からは Debian のミラーと cli.github.com に到達できないため、イメージのビルド・`gh` の導入・両コンパイラのテストは CI（amd64 / arm64）でのみ確認した。
 
 手動確認の手順:
 

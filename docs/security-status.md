@@ -2,6 +2,10 @@
 
 最終再確認日: 2026-12-17 (Asia/Tokyo)。作業は 2026-12-16 16:00〜17:00 UTC。対象: Issue [#14](https://github.com/tomohiroJin/devcontainer-c/issues/14) の PR の CI（amd64 / arm64）。前回: 2026-11-20、対象コミット `786c0e51bde3a6a6f5e0d361294c358bbcd8e83a`（Issue [#6](https://github.com/tomohiroJin/devcontainer-c/issues/6)）。
 
+## 2026-12-22 の変更: GitHub CLI を公式 apt リポジトリに戻した
+
+gh 2.108.0（2026-12-16）が golang.org/x/net v0.64.0 を使うようになったため、`gh-build` 段（2.107.0 のソースビルド）を削除し、GitHub の署名付き apt リポジトリから最新版を導入する方式に戻した（[maintenance.md](maintenance.md#github-cli-の導入方法の経緯)）。`gh` のバイナリは `/usr/local/bin/gh` から `/usr/bin/gh` に変わる。Trivy のゲートと集計は変更していない。
+
 ## 2026-12-17 の再確認（Issue #14）
 
 GitHub CLI・OpenSSH クライアントなどの追加（[maintenance.md](maintenance.md#codespaces-と-live-share-のホスト構成)）に合わせて再監査した。手元の検証環境からは Debian のミラー・cli.github.com・security-tracker.debian.org に到達できず、CI の artifact も取得できないため、すべて PR の CI のログ（amd64 / arm64）で確認した。CI の Job Summary に HIGH/CRITICAL の ID 一覧を出すようにし（`scripts/summarize-vulnerabilities.py`）、下の一覧はそこから作成した。
@@ -43,7 +47,7 @@ Trivy 0.77.0、2026-12-16 16:46 UTC 頃に DB を取得。
 - 2.107.0 は調査時点の最新 release で、`gh` を更新して直すことはできない。上流の trunk の `go.mod` は golang.org/x/net v0.64.0 に更新済み。
 - 対応: 公式の 2.107.0 のソースから x/net だけを v0.64.0 に上げてビルドする方式に変えた（[maintenance.md](maintenance.md#github-cli-をソースからビルドしている理由)）。`.trivyignore` などでの除外はしていない。ゲートと集計は変更していない。
 - 手元で `gh-build` 段をビルドしたバイナリは、Trivy 0.77.0 で HIGH/CRITICAL が 0 件だった。CI でもイメージ全体で修正版ありの HIGH/CRITICAL が 0 件になり、ゲートは amd64 / arm64 とも成功した。
-- x/net ≥ v0.64.0 を含む gh がリリースされたら、公式の apt リポジトリからの導入に戻す。
+- x/net ≥ v0.64.0 を含む gh がリリースされたら、公式の apt リポジトリからの導入に戻す（2026-12-22 に実施。上記「2026-12-22 の変更」）。
 
 ### 今回追加したパッケージの未修正の検出
 

@@ -3,3 +3,5 @@
 # and break the shell scripts). Add `*.bat text eol=crlf` here if Windows batch
 # files are ever added.
 * text=auto eol=lf
+# The apt signing keyring must stay byte-identical (its SHA-256 is checked).
+*.gpg binary

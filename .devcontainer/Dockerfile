@@ -1,36 +1,4 @@
 # syntax=docker/dockerfile:1
-
-# GitHub CLI, built from the source of the official release with one change:
-# golang.org/x/net is raised from v0.63.0 to v0.64.0. The released gh 2.107.0
-# binary (latest on 2026-12-16) contains x/net v0.63.0 with two High findings
-# fixed in v0.64.0 (CVE-2026-97044, CVE-2026-97047). The audit gate fails on
-# any High/Critical finding that has a fix, and gh's trunk already uses v0.64.0.
-# Once a gh release ships x/net >= v0.64.0, return to GitHub's signed apt
-# repository (see docs/maintenance.md) and drop this stage.
-# The tag is checked against its commit, and go.sum (verified against the Go
-# checksum database) pins every module.
-FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS gh-build
-ARG GH_VERSION=2.107.0
-ARG GH_COMMIT=402901daf95f1035868ff9b3ca73ed4e5a9c9e5c
-ARG GH_XNET_VERSION=v0.64.0
-# Optional CA bundle for managed build proxies; never persisted in an image layer.
-RUN --mount=type=secret,id=proxy_ca,mode=0444 \
-    set -eu; \
-    if [ -f /run/secrets/proxy_ca ]; then \
-      export SSL_CERT_FILE=/run/secrets/proxy_ca GIT_SSL_CAINFO=/run/secrets/proxy_ca; \
-    fi; \
-    git clone --quiet --depth 1 --branch "v$GH_VERSION" https://github.com/cli/cli /src/gh \
-    && cd /src/gh \
-    && test "$(git rev-parse HEAD)" = "$GH_COMMIT" \
-    && go get "golang.org/x/net@$GH_XNET_VERSION" \
-    && go mod tidy \
-    && test "$(git diff --name-only | tr '\n' ' ')" = "go.mod go.sum " \
-    && CGO_ENABLED=0 go build -trimpath \
-        -ldflags "-s -w -X github.com/cli/cli/v2/internal/build.Version=$GH_VERSION" \
-        -o /out/gh ./cmd/gh \
-    && /out/gh --version \
-    && go version -m /out/gh | grep -Eq "golang.org/x/net[[:space:]]+$GH_XNET_VERSION[[:space:]]"
-
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 ARG USERNAME=vscode
@@ -42,10 +10,23 @@ ARG USER_GID=$USER_UID
 ENV LANG=C.UTF-8 \
     LESSCHARSET=utf-8
 
+# The GitHub CLI comes from GitHub's own apt repository because Debian's gh is
+# far behind. apt accepts that repository only when it is signed with this key.
+# The key file is committed (source:
+# https://cli.github.com/packages/githubcli-archive-keyring.gpg) and CI checks
+# its SHA-256 against .devcontainer/apt/SHA256SUMS. The package also installs
+# gh's bash completion (/usr/share/bash-completion/completions/gh).
+# gh is not pinned: the latest release is installed, and CI checks that it is
+# at least 2.108.0, the first release with golang.org/x/net v0.64.0 (from
+# 2026-12-17 to 2026-12-22, gh 2.107.0 was built from source for that fix).
+COPY --chmod=644 apt/githubcli-archive-keyring.gpg /usr/share/keyrings/githubcli-archive-keyring.gpg
+
 # Optional CA bundle for managed build proxies; never persisted in an image layer.
 # mode=0444 lets apt's unprivileged _apt fetcher read it during this RUN only.
+# The slim base has no CA certificates, so ca-certificates is installed before
+# the HTTPS repository of the GitHub CLI is added.
 # Packages: the C++ toolchain and libraries; basic tools for Git, GitHub and
-# the terminal (openssh-client, less, nano, jq, bash-completion, tzdata);
+# the terminal (gh, openssh-client, less, nano, jq, bash-completion, tzdata);
 # native libraries that the Live Share agent loads (libicu76, libkrb5-3,
 # libgssapi-krb5-2, zlib1g; libssl3t64 and libstdc++6 come with the toolchain),
 # listed so that they stay even when no other package needs them.
@@ -57,16 +38,16 @@ RUN --mount=type=secret,id=proxy_ca,mode=0444 \
       export SSL_CERT_FILE=/run/secrets/proxy_ca; \
       printf 'Acquire::https::CaInfo "/run/secrets/proxy_ca";\n' > /etc/apt/apt.conf.d/99-build-ca; \
     fi; \
-    apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
+    apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+      > /etc/apt/sources.list.d/github-cli.list \
+    && apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
       ca-certificates sudo build-essential gdb cmake ninja-build \
       clang clang-format clang-tidy git cppcheck \
       libssl-dev libgtest-dev libboost-dev curl pkg-config \
-      openssh-client less nano jq bash-completion tzdata \
+      gh openssh-client less nano jq bash-completion tzdata \
       libicu76 libkrb5-3 libgssapi-krb5-2 zlib1g \
     && rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99-build-ca
-
-COPY --from=gh-build /out/gh /usr/local/bin/gh
-RUN gh completion -s bash > /usr/share/bash-completion/completions/gh
 
 COPY --chmod=644 shell/gitconfig /etc/gitconfig
 COPY --chmod=644 shell/bashrc /etc/devcontainer/bashrc

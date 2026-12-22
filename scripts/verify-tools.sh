@@ -14,13 +14,27 @@ for tool in git gh ssh ssh-keygen curl less nano jq; do
   command -v "$tool" > /dev/null || fail "$tool is missing"
 done
 git --version
-gh --version | sed -n '1p'
+gh_version_line=$(gh --version | sed -n '1p')
+printf '%s\n' "$gh_version_line"
 ssh -V
+# gh comes unpinned from GitHub's apt repository. 2.108.0 is the first release
+# with golang.org/x/net v0.64.0 (see docs/maintenance.md); later releases pass.
+gh_version=$(sed -n 's/^gh version \([0-9][0-9.]*\) .*/\1/p' <<< "$gh_version_line")
+test -n "$gh_version" || fail "cannot read the gh version from: $gh_version_line"
+dpkg --compare-versions "$gh_version" ge 2.108.0 || fail "gh $gh_version is older than 2.108.0"
 test -r /usr/share/bash-completion/bash_completion || fail "bash-completion is missing"
 test -s /usr/share/bash-completion/completions/gh || fail "gh completion is missing"
+# Loading the completion file registers a completion function for gh.
+bash -c '. /usr/share/bash-completion/completions/gh && complete -p gh' \
+  || fail "gh completion does not load"
 # Only the SSH client is installed; the sshd CVEs recorded in
 # docs/security-status.md rely on this.
 test ! -e /usr/sbin/sshd || fail "sshd must not be installed"
+
+# The apt signing key in the image is the reviewed one.
+expected_key=$(awk '{print $1}' .devcontainer/apt/SHA256SUMS)
+actual_key=$(sha256sum /usr/share/keyrings/githubcli-archive-keyring.gpg | awk '{print $1}')
+test "$actual_key" = "$expected_key" || fail "unexpected GitHub CLI keyring $actual_key"
 
 # Git reads the system defaults from /etc/gitconfig.
 test "$(git config --system --show-origin init.defaultBranch)" = "$(printf 'file:/etc/gitconfig\tmain')" \
