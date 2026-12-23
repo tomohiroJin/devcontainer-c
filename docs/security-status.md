@@ -8,10 +8,22 @@
 
 ### 根拠
 
-main の CI [run 51066818594](https://github.com/tomohiroJin/devcontainer-c/actions/runs/51066818594)（コミット `c02a05c`、2026-12-22 13:17〜13:18 UTC、Trivy 0.77.0、Debian 13.8）の amd64 / arm64 のコンテナジョブのログ。
+PR #17 の CI [run 51205429733](https://github.com/tomohiroJin/devcontainer-c/actions/runs/51205429733)（2026-12-23 00:12〜00:14 UTC、Trivy 0.77.0、Debian 13.8）の amd64 / arm64 のコンテナジョブのログ。main の CI [run 51066818594](https://github.com/tomohiroJin/devcontainer-c/actions/runs/51066818594)（コミット `c02a05c`、2026-12-22 13:17〜13:18 UTC）と一覧・件数が同じ。
+
+| 深刻度（package 単位） | 12-17 amd64 | 12-17 arm64 | 12-23 amd64 | 12-23 arm64 |
+| --- | ---: | ---: | ---: | ---: |
+| CRITICAL | 4 | 4 | 3 | 3 |
+| HIGH | 144 | 144 | 153 | 153 |
+| MEDIUM | 706 | 700 | 698 | 692 |
+| LOW | 1043 | 1042 | 1034 | 1033 |
+| UNKNOWN | 76 | 76 | 23 | 23 |
+| 合計 | 1973 | 1966 | 1911 | 1904 |
+| ユニーク ID | 872 | 872 | 810 | 810 |
+| 修正版あり HIGH/CRITICAL | 0 | 0 | 0 | 0 |
 
 - HIGH/CRITICAL は **79 個の ID**（CRITICAL 3、HIGH 76）に集約される。ID・深刻度・状態・パッケージは amd64 と arm64 で一致した。状態は `affected` 78 個、`fix_deferred` 1 個（perl の CVE-2026-9538）で、修正版のあるものは 0 個。2026-12-17 から続く 64 個の深刻度とパッケージは変わっていない。
 - 導入版は CI のビルドログで確認した（libsqlite3-0 はベースイメージの版で、ビルド時の `apt-get upgrade` の対象になっていない）。CVE の内容と Debian の修正版は、Trivy DB（`mirror.gcr.io/aquasec/trivy-db:2`、UpdatedAt `2026-12-22T19:13:42Z`、層の digest `sha256:4169d708a7e5f1ea0f3373bd0c46323a1c7790a1296237be7c804698e19bbbab`）を手元に取得して読んだ。
+- この CI は、Trivy DB を新しく取得せず 2026-12-22 の CI のキャッシュを使った（ジョブのログで確認）。そこで、上記の新しい DB（2026-12-22 19:13 UTC）でも確認した。CI のログとベースイメージから導入パッケージの版の一覧を作り、DB の Debian 13 の情報と amd64 について突き合わせると（`gh` は Debian のパッケージではないため除く）、同じ 79 個になり、修正版のあるものは 0 個だった（Trivy 本体での再スキャンではない）。
 - パッケージの中身は、手元で `debian:trixie-slim`（Dockerfile と同じ digest）と `buildpack-deps:trixie`（`sha256:9ee2912b56201d736f585ef31f2ded84cd003b072c500d771d754d02c7f66dcc`、amd64）を使って調べた。後者は下の対象パッケージが CI の導入版と同じ版。このリポジトリのイメージそのものは、Debian のミラーに到達できないため手元ではビルドしていない。
 
 ### 外れた 16 個
@@ -59,7 +71,7 @@ linux-libc-dev は build-essential → libc6-dev の依存で入る、コンパ�
 
 - Debian security tracker（security-tracker.debian.org）には作業環境から到達できず、加わった 15 個を直接は照合していない。Debian の状態と修正版は Trivy DB の値。
 - CI の artifact（生の JSON、dpkg 一覧）は取得できず、CI のログに出る一覧と集計を使った。
-- 悪用の再現はしていない。arm64 のパッケージの中身は個別に調べていない（検出の一致だけを確認した）。
+- 悪用の再現はしていない。新しい DB との突き合わせと、パッケージの中身の調査は amd64 だけで行った。arm64 は CI の検出の一致だけを確認した。
 
 ## 2026-12-22 の変更: GitHub CLI を公式 apt リポジトリに戻した
 
