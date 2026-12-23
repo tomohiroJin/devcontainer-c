@@ -1,6 +1,65 @@
 # 検証結果と残存脆弱性
 
-最終再確認日: 2026-12-17 (Asia/Tokyo)。作業は 2026-12-16 16:00〜17:00 UTC。対象: Issue [#14](https://github.com/tomohiroJin/devcontainer-c/issues/14) の PR の CI（amd64 / arm64）。前回: 2026-11-20、対象コミット `786c0e51bde3a6a6f5e0d361294c358bbcd8e83a`（Issue [#6](https://github.com/tomohiroJin/devcontainer-c/issues/6)）。
+最終再確認日: 2026-12-23 (Asia/Tokyo)。対象: main `c02a05c` と同じ Dockerfile のイメージ（amd64 / arm64）。その前: 2026-12-17（作業は 2026-12-16 16:00〜17:00 UTC、Issue [#14](https://github.com/tomohiroJin/devcontainer-c/issues/14) の PR の CI）、2026-11-20（対象コミット `786c0e51bde3a6a6f5e0d361294c358bbcd8e83a`、Issue [#6](https://github.com/tomohiroJin/devcontainer-c/issues/6)）。
+
+## 2026-12-23 の再評価: 2026-12-22 に変わった未修正の検出
+
+2026-12-22 の CI で変わった HIGH/CRITICAL の検出（加わった 15 個、外れた 16 個）を評価し、「残件の扱い」の一覧と影響評価を更新した。Dockerfile・ゲート・スクリプトは変更していない。
+
+### 根拠
+
+main の CI [run 51066818594](https://github.com/tomohiroJin/devcontainer-c/actions/runs/51066818594)（コミット `c02a05c`、2026-12-22 13:17〜13:18 UTC、Trivy 0.77.0、Debian 13.8）の amd64 / arm64 のコンテナジョブのログ。
+
+- HIGH/CRITICAL は **79 個の ID**（CRITICAL 3、HIGH 76）に集約される。ID・深刻度・状態・パッケージは amd64 と arm64 で一致した。状態は `affected` 78 個、`fix_deferred` 1 個（perl の CVE-2026-9538）で、修正版のあるものは 0 個。2026-12-17 から続く 64 個の深刻度とパッケージは変わっていない。
+- 導入版は CI のビルドログで確認した（libsqlite3-0 はベースイメージの版で、ビルド時の `apt-get upgrade` の対象になっていない）。CVE の内容と Debian の修正版は、Trivy DB（`mirror.gcr.io/aquasec/trivy-db:2`、UpdatedAt `2026-12-22T19:13:42Z`、層の digest `sha256:4169d708a7e5f1ea0f3373bd0c46323a1c7790a1296237be7c804698e19bbbab`）を手元に取得して読んだ。
+- パッケージの中身は、手元で `debian:trixie-slim`（Dockerfile と同じ digest）と `buildpack-deps:trixie`（`sha256:9ee2912b56201d736f585ef31f2ded84cd003b072c500d771d754d02c7f66dcc`、amd64）を使って調べた。後者は下の対象パッケージが CI の導入版と同じ版。このリポジトリのイメージそのものは、Debian のミラーに到達できないため手元ではビルドしていない。
+
+### 外れた 16 個
+
+どちらも、導入している版に Debian の修正が入っていることを上記の Trivy DB で確認した。
+
+| package | ID | 理由 |
+| --- | --- | --- |
+| linux-libc-dev 6.12.122-1（15） | CRITICAL: CVE-2026-145924。HIGH: CVE-2026-98364、CVE-2026-143188、CVE-2026-143230、CVE-2026-143240、CVE-2026-143286、CVE-2026-143470、CVE-2026-143471、CVE-2026-143483、CVE-2026-143506、CVE-2026-143579、CVE-2026-143633、CVE-2026-143661、CVE-2026-143763、CVE-2026-145925 | 導入版は 2026-12-17 から変わっていない。現在の DB では修正版が `6.12.122-1`（DSA-6716-1）で、導入版は修正済み。2026-12-17 に検出されたのは、当時の DB にこの修正版が登録されていなかったためとみられる（当時の DB は確認していない） |
+| sudo（1） | HIGH: CVE-2026-150135 | 導入版が 1.9.16p2-3+deb13u5 から 1.9.16p2-3+deb13u8 に上がった。修正版は `1.9.16p2-3+deb13u8`（DSA-6727-1） |
+
+### 加わった 15 個の評価
+
+すべて HIGH、Debian の状態は `affected`、修正版なし。パッケージの版の変更で加わったものはない。
+
+| ID | package（導入版） | 内容 | このイメージでの到達経路と扱い |
+| --- | --- | --- | --- |
+| CVE-2026-146838 | libc6、libc6-dev、libc-bin、libc-dev-bin（2.41-12+deb13u6） | CP1255（と CP1258）の文字セットで `MB_CUR_MAX` が誤って 1 になり、`wcrtomb` / `wcsrtombs` の出力先をその大きさで確保するとバッファオーバーフローになる。CP1255 を使うロケールは `yi_US` だけ、CP1258 を使うロケールはない | glibc は全プロセスとビルドした C/C++ プログラムが使い、削除できない。イメージのロケールは `C`・`C.utf8`・`POSIX` だけで、`LANG=C.UTF-8`、`locales` パッケージは入れていないため、既定の設定ではこの文字セットのロケールは選ばれない。利用者が `yi_US` などを追加してそのロケールでプログラムを動かすと該当し得る。静的リンクしたプログラムにはこの版の glibc が入る。該当のロケールを追加せず、`wcrtomb` の出力先は `MB_LEN_MAX` で確保する |
+| CVE-2026-154739 | libsqlite3-0（3.46.1-7+deb13u2） | FTS5 の NEAR 検索のヒープバッファオーバーフロー（ページサイズ 65536 の FTS5 の表）。SQL を実行できる攻撃者が対象 | ベースイメージの liblastlog2-2 と、gdb の依存で入る Python の `sqlite3` モジュールが使う。Debian のライブラリは FTS5 が有効（`ENABLE_FTS5`）で、Python から到達できる。`sqlite3` コマンドと開発用ヘッダーは入れていない。信頼できない SQL を実行しない |
+| CVE-2026-154740 | libsqlite3-0（同上） | 細工した FTS5 の索引に対する前方一致検索のヒープバッファオーバーフロー。悪意のある DB ファイルでも成立する | 経路は上と同じ。信頼できない DB ファイルを Python などで開かない |
+| CVE-2026-137717 | libkrb5-3、libgssapi-krb5-2、libk5crypto3、libkrb5support0（1.21.3-5+deb13u2） | 多数の padata を含む AS-REQ で、認証なしに KDC のスタックを使い切って停止させる | 影響を受けるのは KDC（Kerberos のサーバー）で、`krb5-kdc` は入れていない。検出は同じソースパッケージのライブラリに付いたもの。ライブラリ側の共通コードへの影響は確認していない。このコンテナで KDC を動かさない |
+| CVE-2026-144713 | 同上の 4 パッケージ（同上） | ローカルの realm とつながった別の realm を管理する攻撃者のチケットが、`auth_to_local` のルールに誤って一致する | Kerberos 認証を受け付ける側が principal をローカルのアカウントに対応付けるときの問題。処理は libkrb5-3 に含まれる（`krb5_aname_to_localname`）が、`ssh` と libcurl はこの関数も、それを使う GSSAPI の関数も参照しない。`sshd` などの受け付ける側のサービスは入れておらず、`/etc/krb5.conf` もない。Live Share のエージェントの使い方は確認していない。利用者がこのライブラリでサーバーを作る場合は該当し得る |
+| linux-libc-dev の 10 個（下の表） | linux-libc-dev（6.12.122-1） | カーネル本体の不具合 | 下記 |
+
+Kerberos のライブラリは Live Share のエージェントのために明示的に入れており、curl / libcurl（git の HTTPS を含む）と ssh もリンクするため、外しても依存として残る。HTTPS や SSH のサーバーが GSSAPI 認証を提示するとライブラリに到達し得るので、「Kerberos を設定していない」ことだけを無影響の根拠にはしない。信頼できるホストにだけ接続する。
+
+linux-libc-dev の 10 個（内容は Trivy DB の title と description による）:
+
+| ID | 対象 | 内容 |
+| --- | --- | --- |
+| CVE-2026-145989 | smb: client | SMB クライアントの書き戻しのエラー処理の不備によるデータの消失 |
+| CVE-2026-146023 | ipv6 | IPv6 の経路キャッシュの GC のロック競合による DoS |
+| CVE-2026-146025 | scsi: target: iscsi | iSCSI ターゲットのタイムアウト処理のロックの不備による DoS |
+| CVE-2026-146101 | netfilter: conntrack | conntrack の master の連鎖の深さに上限がないことによる DoS |
+| CVE-2026-146115 | xfrm | xfrm（IPsec）のデバイスの状態を消すときの競合による DoS |
+| CVE-2026-146151 | xfrm | xfrm の状態の移行を取り消すときの解放済みメモリの使用 |
+| CVE-2026-146163 | mptcp | Multipath TCP の subflow の解放済みメモリの使用 |
+| CVE-2026-146167 | inet | timewait のソケットの整理での検証の不備による DoS |
+| CVE-2026-146212 | nvmet | NVMe ターゲットへの過大な zone append による DoS |
+| CVE-2026-146214 | nvmet-fc | NVMe-oFC ターゲットの hostport の検証の不備による DoS |
+
+linux-libc-dev は build-essential → libc6-dev の依存で入る、コンパイル用のカーネルヘッダー。パッケージの中身はヘッダーと文書だけで、カーネル本体もモジュールも含まない。10 個の説明に出てくるカーネルの関数のうち 11 個（各 ID につき少なくとも 1 個。`ip6_dst_gc`、`nf_ct_expect_alloc`、`mptcp_subflow_delegate` など）を検索し、ヘッダーに現れないことを確認した。このため、ヘッダーを使ってビルドしたプログラムにこれらの不具合が入る経路は見つかっていない（修正の差分そのものは確認していない）。一方、コンテナはホストのカーネルを共有するので、ホストのカーネルに同じ不具合があれば、コンテナ内の処理や通信からも影響を受け得る。対策はホスト側（Docker Desktop / WSL、Linux ホスト）のカーネル更新で、イメージの再ビルドでは直らない。ホストのカーネルが影響を受けるかは確認していない。
+
+### 確認していないこと
+
+- Debian security tracker（security-tracker.debian.org）には作業環境から到達できず、加わった 15 個を直接は照合していない。Debian の状態と修正版は Trivy DB の値。
+- CI の artifact（生の JSON、dpkg 一覧）は取得できず、CI のログに出る一覧と集計を使った。
+- 悪用の再現はしていない。arm64 のパッケージの中身は個別に調べていない（検出の一致だけを確認した）。
 
 ## 2026-12-22 の変更: GitHub CLI を公式 apt リポジトリに戻した
 
@@ -11,11 +70,11 @@ PR #16 の CI（2026-12-22、Trivy 0.77.0、amd64 / arm64）の結果:
 - 両アーキテクチャで公式 apt リポジトリから `gh` 2.108.0（2026-12-16）が導入され、`scripts/verify-tools.sh`（2.108.0 以上、bash 補完の読み込み、署名鍵の SHA-256）が成功した。
 - 失敗ゲート（修正版のある HIGH/CRITICAL）は両アーキテクチャで成功。`usr/bin/gh`（gobinary）の HIGH/CRITICAL は 0 件で、CVE-2026-97044 / CVE-2026-97047 は検出されない。
 - 全深刻度: amd64 は CRITICAL 3 / HIGH 153 / MEDIUM 698 / LOW 1034 / UNKNOWN 23（計 1911、ユニーク ID 810）、arm64 は CRITICAL 3 / HIGH 153 / MEDIUM 692 / LOW 1033 / UNKNOWN 23（計 1904、ユニーク ID 810）。修正版ありの HIGH/CRITICAL は 0 件。
-- HIGH/CRITICAL は 79 個の ID（両アーキテクチャで同じ、すべて修正版なし）。下の「残件の扱い」の 2026-12-17 の一覧（80 個）との差は、Debian パッケージへの登録の増減によるもので、今回の変更とは関係しない（加わった 15 個: linux-libc-dev 10、Kerberos 2、libsqlite3-0 2、glibc 1。外れた 16 個: linux-libc-dev 15、sudo 1）。この差分は評価しておらず、一覧は更新していない。
+- HIGH/CRITICAL は 79 個の ID（両アーキテクチャで同じ、すべて修正版なし）。2026-12-17 の一覧（80 個）との差は、Debian パッケージの検出の増減によるもので、今回の変更とは関係しない（加わった 15 個: linux-libc-dev 10、Kerberos 2、libsqlite3-0 2、glibc 1。外れた 16 個: linux-libc-dev 15、sudo 1）。この差分は 2026-12-23 に評価し、一覧を更新した（上記「2026-12-23 の再評価」）。
 
 ## 2026-12-17 の再確認（Issue #14）
 
-GitHub CLI・OpenSSH クライアントなどの追加（[maintenance.md](maintenance.md#codespaces-と-live-share-のホスト構成)）に合わせて再監査した。手元の検証環境からは Debian のミラー・cli.github.com・security-tracker.debian.org に到達できず、CI の artifact も取得できないため、すべて PR の CI のログ（amd64 / arm64）で確認した。CI の Job Summary に HIGH/CRITICAL の ID 一覧を出すようにし（`scripts/summarize-vulnerabilities.py`）、下の一覧はそこから作成した。
+GitHub CLI・OpenSSH クライアントなどの追加（[maintenance.md](maintenance.md#codespaces-と-live-share-のホスト構成)）に合わせて再監査した。手元の検証環境からは Debian のミラー・cli.github.com・security-tracker.debian.org に到達できず、CI の artifact も取得できないため、すべて PR の CI のログ（amd64 / arm64）で確認した。CI の Job Summary に HIGH/CRITICAL の ID 一覧を出すようにし（`scripts/summarize-vulnerabilities.py`）、2026-12-17 の一覧（80 個）はそこから作成した（現在の一覧は「残件の扱い」）。
 
 ### ビルドとテスト
 
@@ -153,36 +212,36 @@ no-dsa の CVE は、security 更新ではなく Debian のポイントリリー
 
 ## 残件の扱い
 
-以下は 2026-12-17 時点の HIGH/CRITICAL の一覧（すべて修正版なし）。個別の追跡 Issue や確認期限は設けない。CI の Trivy ゲートは修正版のある HIGH/CRITICAL が出ると失敗するため、CI が失敗したときに再ビルドして対応する。恒久的な除外設定はしていない。
+以下は 2026-12-23 時点の HIGH/CRITICAL の一覧（79 個: CRITICAL 3・HIGH 76。amd64 / arm64 共通、すべて修正版なし）。2026-12-17 の一覧（80 個）との差は「2026-12-23 の再評価」に記録した。個別の追跡 Issue や確認期限は設けない。CI の Trivy ゲートは修正版のある HIGH/CRITICAL が出ると失敗するため、CI が失敗したときに再ビルドして対応する。恒久的な除外設定はしていない。
 
 暫定運用: 開発専用・非 root のコンテナで利用し、ホストの秘密情報や本番資格情報をマウントしない。SSH・Git・curl では信頼できるホストにだけ接続する。深刻度は検知元の判定であり、全件がこのサンプルコードから到達可能だと断定しない。
 
 ### パッケージ別の影響評価
 
-コンテナ内の依存関係から見た利用経路の評価（2026-11-20 の `apt-cache rdepends --installed` に、今回の追加分を加えたもの）。各 CVE の詳細な到達性までは確認していない。
+コンテナ内の依存関係から見た利用経路の評価（2026-11-20 の `apt-cache rdepends --installed` に、2026-12-17 と 2026-12-23 の追加分を加えたもの）。各 CVE の詳細な到達性までは確認していない。
 
 | package（CVE 数） | 利用経路 | 影響と回避策 |
 | --- | --- | --- |
-| linux-libc-dev（38） | libc6-dev 経由のカーネルのユーザー空間ヘッダー | コンテナはホストのカーネルで動くため、コンテナ内に悪用経路はない。対策はホスト OS のカーネル更新 |
+| linux-libc-dev（CRITICAL 1・HIGH 32） | build-essential → libc6-dev 経由のカーネルのユーザー空間ヘッダー | イメージ内にカーネル本体はなく、コンテナはホスト（Docker Desktop / WSL の VM、Codespaces、CI ランナー）のカーネルで動く。ホストのカーネルに同じ不具合があれば影響を受け得るため、無影響とは扱わない。対策はホスト側のカーネル更新で、コンテナの再ビルドでは直らない |
 | libxml2（CRITICAL 1・HIGH 6） | libllvm19、clang-tools-19、libarchive | 通常の C++ コンパイルでは XML を解析しない。信頼できない XML やアーカイブをこれらのツールに入力しない |
 | openssh-client（CRITICAL 1・HIGH 5） | ssh、Git の SSH 接続（利用者が選んだ場合） | 上記「今回追加したパッケージの未修正の検出」。信頼できないホストに SSH で接続しない |
 | python3.13（5） | gdb の組み込み Python | 信頼できない Python スクリプトや gdb 拡張を読み込まない |
 | libexpat1（5） | cmake、gdb、git、Python の XML 解析 | 信頼できない XML を処理しない |
 | util-linux 系（4） | ローカルの基本コマンド | 非 root のコンテナ内で外部入力を受けない |
-| libsqlite3-0（4） | Python 標準ライブラリ、lastlog2 | 信頼できない DB ファイルを開かない |
+| libsqlite3-0（6） | Python 標準ライブラリの `sqlite3`（gdb の依存で入る）、liblastlog2-2（ベースイメージ） | 信頼できない DB ファイルを開かない。信頼できない SQL を実行しない |
+| Kerberos（libkrb5-3、libgssapi-krb5-2、libk5crypto3、libkrb5support0）（2） | Live Share のエージェント用に明示的に導入。curl / libcurl、git の HTTPS、ssh もリンクする | KDC も Kerberos 認証を受け付けるサービスも入れていない。信頼できるホストにだけ接続する。このコンテナで KDC や Kerberos 認証のサーバーを動かさない |
+| glibc（libc6、libc6-dev、libc-bin、libc-dev-bin）（1） | すべてのプロセスと、ビルドした C/C++ プログラム | 該当の文字セット（CP1255 / CP1258）のロケールはイメージにない。これらのロケールを追加して使わない |
 | git（3） | ソース管理 | 信頼できないリポジトリを clone・操作しない |
 | curl / libcurl（2） | curl、cmake、git | 信頼できないサーバーからの取得を避ける |
-| sudo（1） | vscode ユーザーの NOPASSWD sudo | 元々 root 権限を取れるため、権限昇格の CVE で新たに得る権限はない |
 | dpkg（1） | パッケージ管理、dpkg-dev（build-essential の依存） | 信頼できない .deb を扱わない |
 | perl（1）、ncurses（1）、libsystemd0/libudev1（1）、libacl1（1） | 基本ライブラリ。perl の 1 件は Debian が修正を延期（fix_deferred） | 外部入力を直接受けない |
 
-Debian の列は 2026-11-20 の security tracker との照合結果。新規の ID は照合していない。
+前回比は 2026-12-17 の一覧との比較。Debian の列は 2026-11-20 の security tracker との照合結果で、それより後に加わった ID は照合していない（未照合）。
 
 | CVE | 深刻度 | package | 状態 | 前回比 | Debian（trixie） |
 | --- | --- | --- | --- | --- | --- |
-| [CVE-2026-143060](https://security-tracker.debian.org/tracker/CVE-2026-143060) | CRITICAL | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-145924](https://security-tracker.debian.org/tracker/CVE-2026-145924) | CRITICAL | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-60002](https://security-tracker.debian.org/tracker/CVE-2026-60002) | CRITICAL | openssh-client | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-143060](https://security-tracker.debian.org/tracker/CVE-2026-143060) | CRITICAL | linux-libc-dev | 修正版未提供 | 継続 | 未照合 |
+| [CVE-2026-60002](https://security-tracker.debian.org/tracker/CVE-2026-60002) | CRITICAL | openssh-client | 修正版未提供 | 継続 | 未照合 |
 | [CVE-2026-6653](https://security-tracker.debian.org/tracker/CVE-2026-6653) | CRITICAL | libxml2 | 修正版未提供 | 継続 | open（no-dsa: minor）（11-20 照合） |
 | [CVE-2013-7445](https://security-tracker.debian.org/tracker/CVE-2013-7445) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | open（11-20 照合） |
 | [CVE-2019-19449](https://security-tracker.debian.org/tracker/CVE-2019-19449) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | open（11-20 照合） |
@@ -194,9 +253,9 @@ Debian の列は 2026-11-20 の security tracker との照合結果。新規の 
 | [CVE-2025-69720](https://security-tracker.debian.org/tracker/CVE-2025-69720) | HIGH | libncursesw6, libtinfo6, ncurses-base, ncurses-bin | 修正版未提供 | 継続 | open（no-dsa: minor）（11-20 照合） |
 | [CVE-2026-0004](https://security-tracker.debian.org/tracker/CVE-2026-0004) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | open（11-20 照合） |
 | [CVE-2026-105437](https://security-tracker.debian.org/tracker/CVE-2026-105437) | HIGH | git, git-man | 修正版未提供 | 継続 | open（11-20 照合） |
-| [CVE-2026-106553](https://security-tracker.debian.org/tracker/CVE-2026-106553) | HIGH | openssh-client | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-106555](https://security-tracker.debian.org/tracker/CVE-2026-106555) | HIGH | openssh-client | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-106583](https://security-tracker.debian.org/tracker/CVE-2026-106583) | HIGH | openssh-client | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-106553](https://security-tracker.debian.org/tracker/CVE-2026-106553) | HIGH | openssh-client | 修正版未提供 | 継続 | 未照合 |
+| [CVE-2026-106555](https://security-tracker.debian.org/tracker/CVE-2026-106555) | HIGH | openssh-client | 修正版未提供 | 継続 | 未照合 |
+| [CVE-2026-106583](https://security-tracker.debian.org/tracker/CVE-2026-106583) | HIGH | openssh-client | 修正版未提供 | 継続 | 未照合 |
 | [CVE-2026-111760](https://security-tracker.debian.org/tracker/CVE-2026-111760) | HIGH | git, git-man | 修正版未提供 | 継続 | open（11-20 照合） |
 | [CVE-2026-113351](https://security-tracker.debian.org/tracker/CVE-2026-113351) | HIGH | libexpat1 | 修正版未提供 | 継続 | open（no-dsa: minor）（11-20 照合） |
 | [CVE-2026-114466](https://security-tracker.debian.org/tracker/CVE-2026-114466) | HIGH | git, git-man | 修正版未提供 | 継続 | open（11-20 照合） |
@@ -206,31 +265,32 @@ Debian の列は 2026-11-20 の security tracker との照合結果。新規の 
 | [CVE-2026-119373](https://security-tracker.debian.org/tracker/CVE-2026-119373) | HIGH | libsqlite3-0 | 修正版未提供 | 継続 | open（no-dsa: minor）（11-20 照合） |
 | [CVE-2026-119374](https://security-tracker.debian.org/tracker/CVE-2026-119374) | HIGH | libsqlite3-0 | 修正版未提供 | 継続 | open（no-dsa: minor）（11-20 照合） |
 | [CVE-2026-119379](https://security-tracker.debian.org/tracker/CVE-2026-119379) | HIGH | libsqlite3-0 | 修正版未提供 | 継続 | open（no-dsa: minor）（11-20 照合） |
-| [CVE-2026-119586](https://security-tracker.debian.org/tracker/CVE-2026-119586) | HIGH | libsqlite3-0 | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-119586](https://security-tracker.debian.org/tracker/CVE-2026-119586) | HIGH | libsqlite3-0 | 修正版未提供 | 継続 | 未照合 |
 | [CVE-2026-12064](https://security-tracker.debian.org/tracker/CVE-2026-12064) | HIGH | curl, libcurl3t64-gnutls, libcurl4t64 | 修正版未提供 | 継続 | open（no-dsa: minor）（11-20 照合） |
-| [CVE-2026-137992](https://security-tracker.debian.org/tracker/CVE-2026-137992) | HIGH | libexpat1 | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-139082](https://security-tracker.debian.org/tracker/CVE-2026-139082) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-139120](https://security-tracker.debian.org/tracker/CVE-2026-139120) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-139706](https://security-tracker.debian.org/tracker/CVE-2026-139706) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-139738](https://security-tracker.debian.org/tracker/CVE-2026-139738) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-139795](https://security-tracker.debian.org/tracker/CVE-2026-139795) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-142930](https://security-tracker.debian.org/tracker/CVE-2026-142930) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-143188](https://security-tracker.debian.org/tracker/CVE-2026-143188) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-143230](https://security-tracker.debian.org/tracker/CVE-2026-143230) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-143240](https://security-tracker.debian.org/tracker/CVE-2026-143240) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-143286](https://security-tracker.debian.org/tracker/CVE-2026-143286) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-143400](https://security-tracker.debian.org/tracker/CVE-2026-143400) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-143470](https://security-tracker.debian.org/tracker/CVE-2026-143470) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-143471](https://security-tracker.debian.org/tracker/CVE-2026-143471) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-143483](https://security-tracker.debian.org/tracker/CVE-2026-143483) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-143506](https://security-tracker.debian.org/tracker/CVE-2026-143506) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-143579](https://security-tracker.debian.org/tracker/CVE-2026-143579) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-143633](https://security-tracker.debian.org/tracker/CVE-2026-143633) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-143661](https://security-tracker.debian.org/tracker/CVE-2026-143661) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-143763](https://security-tracker.debian.org/tracker/CVE-2026-143763) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-145925](https://security-tracker.debian.org/tracker/CVE-2026-145925) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-150135](https://security-tracker.debian.org/tracker/CVE-2026-150135) | HIGH | sudo | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-137717](https://security-tracker.debian.org/tracker/CVE-2026-137717) | HIGH | libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0 | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-137992](https://security-tracker.debian.org/tracker/CVE-2026-137992) | HIGH | libexpat1 | 修正版未提供 | 継続 | 未照合 |
+| [CVE-2026-139082](https://security-tracker.debian.org/tracker/CVE-2026-139082) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | 未照合 |
+| [CVE-2026-139120](https://security-tracker.debian.org/tracker/CVE-2026-139120) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | 未照合 |
+| [CVE-2026-139706](https://security-tracker.debian.org/tracker/CVE-2026-139706) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | 未照合 |
+| [CVE-2026-139738](https://security-tracker.debian.org/tracker/CVE-2026-139738) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | 未照合 |
+| [CVE-2026-139795](https://security-tracker.debian.org/tracker/CVE-2026-139795) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | 未照合 |
+| [CVE-2026-142930](https://security-tracker.debian.org/tracker/CVE-2026-142930) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | 未照合 |
+| [CVE-2026-143400](https://security-tracker.debian.org/tracker/CVE-2026-143400) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | 未照合 |
+| [CVE-2026-144713](https://security-tracker.debian.org/tracker/CVE-2026-144713) | HIGH | libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0 | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-145989](https://security-tracker.debian.org/tracker/CVE-2026-145989) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-146023](https://security-tracker.debian.org/tracker/CVE-2026-146023) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-146025](https://security-tracker.debian.org/tracker/CVE-2026-146025) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-146101](https://security-tracker.debian.org/tracker/CVE-2026-146101) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-146115](https://security-tracker.debian.org/tracker/CVE-2026-146115) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-146151](https://security-tracker.debian.org/tracker/CVE-2026-146151) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-146163](https://security-tracker.debian.org/tracker/CVE-2026-146163) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-146167](https://security-tracker.debian.org/tracker/CVE-2026-146167) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-146212](https://security-tracker.debian.org/tracker/CVE-2026-146212) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-146214](https://security-tracker.debian.org/tracker/CVE-2026-146214) | HIGH | linux-libc-dev | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-146838](https://security-tracker.debian.org/tracker/CVE-2026-146838) | HIGH | libc-bin, libc-dev-bin, libc6, libc6-dev | 修正版未提供 | 新規 | 未照合 |
 | [CVE-2026-15308](https://security-tracker.debian.org/tracker/CVE-2026-15308) | HIGH | libpython3.13, libpython3.13-minimal, libpython3.13-stdlib, python3.13, python3.13-minimal | 修正版未提供 | 継続 | open（no-dsa: minor）（11-20 照合） |
+| [CVE-2026-154739](https://security-tracker.debian.org/tracker/CVE-2026-154739) | HIGH | libsqlite3-0 | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-154740](https://security-tracker.debian.org/tracker/CVE-2026-154740) | HIGH | libsqlite3-0 | 修正版未提供 | 新規 | 未照合 |
 | [CVE-2026-16742](https://security-tracker.debian.org/tracker/CVE-2026-16742) | HIGH | libsystemd0, libudev1 | 修正版未提供 | 継続 | open（no-dsa: minor）（11-20 照合） |
 | [CVE-2026-19445](https://security-tracker.debian.org/tracker/CVE-2026-19445) | HIGH | libpython3.13, libpython3.13-minimal, libpython3.13-stdlib, python3.13, python3.13-minimal | 修正版未提供 | 継続 | open（no-dsa: minor）（11-20 照合） |
 | [CVE-2026-19553](https://security-tracker.debian.org/tracker/CVE-2026-19553) | HIGH | libpython3.13, libpython3.13-minimal, libpython3.13-stdlib, python3.13, python3.13-minimal | 修正版未提供 | 継続 | open（no-dsa: minor）（11-20 照合） |
@@ -238,8 +298,8 @@ Debian の列は 2026-11-20 の security tracker との照合結果。新規の 
 | [CVE-2026-31568](https://security-tracker.debian.org/tracker/CVE-2026-31568) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | open（11-20 照合） |
 | [CVE-2026-46279](https://security-tracker.debian.org/tracker/CVE-2026-46279) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | open（11-20 照合） |
 | [CVE-2026-54369](https://security-tracker.debian.org/tracker/CVE-2026-54369) | HIGH | libacl1 | 修正版未提供 | 継続 | open（no-dsa: point release で修正予定）（11-20 照合） |
-| [CVE-2026-59999](https://security-tracker.debian.org/tracker/CVE-2026-59999) | HIGH | openssh-client | 修正版未提供 | 新規 | 未照合 |
-| [CVE-2026-60000](https://security-tracker.debian.org/tracker/CVE-2026-60000) | HIGH | openssh-client | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-59999](https://security-tracker.debian.org/tracker/CVE-2026-59999) | HIGH | openssh-client | 修正版未提供 | 継続 | 未照合 |
+| [CVE-2026-60000](https://security-tracker.debian.org/tracker/CVE-2026-60000) | HIGH | openssh-client | 修正版未提供 | 継続 | 未照合 |
 | [CVE-2026-72042](https://security-tracker.debian.org/tracker/CVE-2026-72042) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | open（11-20 照合） |
 | [CVE-2026-7210](https://security-tracker.debian.org/tracker/CVE-2026-7210) | HIGH | libpython3.13, libpython3.13-minimal, libpython3.13-stdlib, python3.13, python3.13-minimal | 修正版未提供 | 継続 | open（no-dsa: minor）（11-20 照合） |
 | [CVE-2026-74860](https://security-tracker.debian.org/tracker/CVE-2026-74860) | HIGH | libxml2 | 修正版未提供 | 継続 | open（11-20 照合） |
@@ -256,10 +316,9 @@ Debian の列は 2026-11-20 の security tracker との照合結果。新規の 
 | [CVE-2026-86144](https://security-tracker.debian.org/tracker/CVE-2026-86144) | HIGH | libxml2 | 修正版未提供 | 継続 | open（11-20 照合） |
 | [CVE-2026-89675](https://security-tracker.debian.org/tracker/CVE-2026-89675) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | open（11-20 照合） |
 | [CVE-2026-90315](https://security-tracker.debian.org/tracker/CVE-2026-90315) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | open（11-20 照合） |
-| [CVE-2026-91094](https://security-tracker.debian.org/tracker/CVE-2026-91094) | HIGH | dpkg, dpkg-dev, libdpkg-perl | 修正版未提供 | 新規 | 未照合 |
+| [CVE-2026-91094](https://security-tracker.debian.org/tracker/CVE-2026-91094) | HIGH | dpkg, dpkg-dev, libdpkg-perl | 修正版未提供 | 継続 | 未照合 |
 | [CVE-2026-9538](https://security-tracker.debian.org/tracker/CVE-2026-9538) | HIGH | libperl5.40, perl, perl-base, perl-modules-5.40 | Debian が修正を延期 (fix_deferred) | 継続 | open（no-dsa: postponed）（11-20 照合） |
 | [CVE-2026-98118](https://security-tracker.debian.org/tracker/CVE-2026-98118) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | open（11-20 照合） |
-| [CVE-2026-98364](https://security-tracker.debian.org/tracker/CVE-2026-98364) | HIGH | linux-libc-dev | 修正版未提供 | 継続 | open（11-20 照合） |
 
 ## 初回監査の記録（2026-11-05）
 

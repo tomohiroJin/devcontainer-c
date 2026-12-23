@@ -4,6 +4,7 @@
 再確認日: 2026-11-20 (Asia/Tokyo)。対象: main `786c0e51bde3a6a6f5e0d361294c358bbcd8e83a`。結果は [security-status.md](security-status.md) に記録。
 Live Share のホスト構成・GitHub CLI・arm64 対応: 2026-12-17 (Asia/Tokyo)。対象: Issue #14、開始時 main `7efddca`。下記「Codespaces と Live Share のホスト構成」と [security-status.md](security-status.md) に記録。
 GitHub CLI を公式 apt リポジトリからの導入に戻した: 2026-12-22 (Asia/Tokyo)。対象: Issue #14 の関連作業。下記「GitHub CLI の導入方法の経緯」と [security-status.md](security-status.md) に記録。
+未修正の検出の再評価: 2026-12-23 (Asia/Tokyo)。2026-12-22 に変わった HIGH/CRITICAL の検出を評価し、一覧を更新した。[security-status.md](security-status.md) に記録。
 
 ## 更新方針
 
